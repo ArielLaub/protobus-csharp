@@ -80,6 +80,16 @@ public sealed record MessageServiceOptions
 
     /// <summary>Retry for this service's event subscriptions; off by default.</summary>
     public EventRetryOptions EventRetry { get; init; } = new();
+
+    /// <summary>
+    /// The RabbitMQ queue type of every durable named queue this service declares: the request
+    /// queue, <c>&lt;Service&gt;.Events</c>, and the <c>.Retry</c> / <c>.DLQ</c> of each. Null (the
+    /// default) falls back to <see cref="Config.QueueType"/> (<c>PROTOBUS_QUEUE_TYPE</c>), and with
+    /// that unset too no <c>x-queue-type</c> is sent: the pre-2.1.0 declaration.
+    /// <see cref="Protobus.QueueType.Quorum"/> together with <see cref="MaxPriority"/> throws
+    /// <see cref="InvalidQueueTypeError"/> when the service is constructed.
+    /// </summary>
+    public QueueType? QueueType { get; init; }
 }
 
 /// <summary>How a context connects.</summary>

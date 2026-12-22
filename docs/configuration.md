@@ -28,6 +28,7 @@ for tests and for applications that cannot set their environment;
 | `AMQP_HEARTBEAT_SECONDS` | 30 | heartbeat, unless the URL sets `heartbeat` |
 | `SHUTDOWN_DRAIN_TIMEOUT_MS` | 30000 | how long shutdown waits for in-flight work, ms |
 | `PROTOBUS_EXPOSE_INTERNAL_ERRORS` | true | send unhandled errors' messages to callers |
+| `PROTOBUS_QUEUE_TYPE` | unset | `quorum` or `classic`: the `x-queue-type` of every durable service queue (a service's `QueueType` option wins). Unset, empty or `off`: none sent. Anything else throws at startup. See [Queue Type](queue-type.md) |
 | `LOG_LEVEL` | info | debug, info, warn, error or silent |
 
 The exchange names are part of the wire protocol: every process on one bus

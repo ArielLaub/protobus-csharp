@@ -7,6 +7,7 @@
 | [Clients](clients.md) | Calling services: options, timeouts, errors, the untyped proxy |
 | [Streaming](streaming.md) | Server streaming and cancellation |
 | [Events](events.md) | Publishing and subscribing, topic patterns, event retry |
+| [Queue Type](queue-type.md) | Classic or quorum queues, and the 406 on a quorum queue |
 | [Errors](errors.md) | The error model, retries and dead letters |
 
 | Reference | |

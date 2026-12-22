@@ -194,6 +194,17 @@ public class InvalidPriorityError : ProtobusException
     public InvalidPriorityError(string message) : base(message) { }
 }
 
+/// <summary>
+/// A <c>queueType</c> the broker would refuse, refused before anything reaches it: an unknown
+/// value (in the option or <c>PROTOBUS_QUEUE_TYPE</c>), or <c>quorum</c> together with
+/// <c>maxPriority</c> (a quorum queue has no <c>x-max-priority</c>). Thrown when the service is
+/// constructed. See <see cref="QueueType"/>.
+/// </summary>
+public class InvalidQueueTypeError : ProtobusException
+{
+    public InvalidQueueTypeError(string message) : base(message) { }
+}
+
 /// <summary>A caller-supplied messageId that cannot identify anything: blank, or over 255 bytes.</summary>
 public class InvalidMessageIdError : ProtobusException
 {

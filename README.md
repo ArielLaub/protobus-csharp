@@ -256,6 +256,10 @@ generated code registers each rpc's handler directly.
   your own as `NAME:WIRE`. See [Code generation](docs/codegen.md).
 - **Priority.** `MaxPriority` makes a service queue a priority queue, and
   `CallOptions.Priority` lets a control message overtake a bulk backlog.
+- **Queue type.** `QueueType = QueueType.Quorum` (or `PROTOBUS_QUEUE_TYPE`)
+  declares every durable service queue with that `x-queue-type`, so a service
+  restarts cleanly against quorum queues on a classic-default vhost. See
+  [Queue Type](docs/queue-type.md).
 - **Instance-named services.** Many instances can serve one contract under
   their own names (`Combat.Player.player6`), each addressed by its own proxy.
 - **Processing timeout.** `ProcessingTimeoutMs` caps one attempt at a unary

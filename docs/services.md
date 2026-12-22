@@ -60,6 +60,8 @@ public static class ServiceOptions
         MaxPriority = Config.RecommendedMaxPriority,
         // Retry for this service's event subscriptions (default: off).
         EventRetry = new EventRetryOptions(MaxRetries: 3),
+        // QueueType = QueueType.Quorum declares every durable queue quorum (default: none, the
+        // vhost's type); not with MaxPriority. See queue-type.md.
     };
 }
 ```
@@ -72,7 +74,8 @@ only for genuine at-most-once work. `MaxPriority` together with
 RabbitMQ fixes a queue's arguments when it is first declared. Changing
 `RetryDelayMs` for a service that has run fails `InitAsync()` with
 `RetryQueueMismatchError`; changing `MaxPriority` or `MessageTtlMs` fails with
-the broker's 406. Drain and delete the queue to change them.
+the broker's 406. Drain and delete the queue to change them. A queue's type is
+fixed the same way: see [Queue Type](queue-type.md).
 
 ## Concurrency
 
