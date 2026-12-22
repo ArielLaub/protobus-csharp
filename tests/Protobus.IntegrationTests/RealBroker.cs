@@ -25,7 +25,10 @@ internal static class RealBroker
         return url!;
     }
 
-    private static Task<HttpResponseMessage> SendAsync(HttpMethod method, string path)
+    private static Task<HttpResponseMessage> SendAsync(HttpMethod method, string path) => SendAsync(method, path, null);
+
+    /// <summary>A management API call with an optional JSON body.</summary>
+    internal static Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? json)
     {
         var @base = Environment.GetEnvironmentVariable("PROTOBUS_TEST_MGMT_URL");
         Assert.SkipWhen(string.IsNullOrEmpty(@base), "PROTOBUS_TEST_MGMT_URL is not set");
@@ -34,10 +37,14 @@ internal static class RealBroker
         var bare = new UriBuilder(uri) { UserName = "", Password = "" }.Uri;
         var request = new HttpRequestMessage(method, bare);
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(info)));
+        if (json != null) request.Content = new StringContent(json, Encoding.UTF8, "application/json");
         return Http.SendAsync(request);
     }
 
-    private static string Escape(string name) => Uri.EscapeDataString(name);
+    internal static string Escape(string name) => Uri.EscapeDataString(name);
+
+    /// <summary><see cref="AmqpUrl()"/> on another vhost.</summary>
+    internal static string AmqpUrl(string vhost) => AmqpUrl().TrimEnd('/') + "/" + Escape(vhost);
 
     internal static Task DeleteQueueAsync(string name) => SendAsync(HttpMethod.Delete, "/api/queues/%2f/" + Escape(name));
 

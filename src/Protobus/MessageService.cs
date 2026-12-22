@@ -61,10 +61,13 @@ public abstract class MessageService : IAsyncDisposable
     {
         Context = context;
         Options = options ?? MessageServiceOptions.Default;
+        // Resolved once, so the request and event listeners can never disagree. The environment
+        // default is read here, at construction: a bad value fails the service before any broker I/O.
+        var queueType = Options.QueueType != null ? QueueTypes.Validate(Options.QueueType) : Config.QueueType;
         listener = new MessageListener(context.Connection, Options.LateAck, Options.MaxConcurrent, Options.Retry,
-            Options.ProcessingTimeoutMs, Options.MaxPriority);
+            Options.ProcessingTimeoutMs, Options.MaxPriority, queueType);
         listener.SetBuildErrorReply(BuildTimeoutReply);
-        eventListener = new EventListener(context.Connection, Options.EventRetry);
+        eventListener = new EventListener(context.Connection, Options.EventRetry, queueType);
         cancelListener = new CancelListener(context.Connection);
     }
 

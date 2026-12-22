@@ -24,6 +24,8 @@ public abstract class BaseListener
     protected int? MaxConcurrent;
     protected long? MessageTtlMs;
     protected int? MaxPriority;
+    /// <summary><c>x-queue-type</c> for this listener's durable named queues; null sends none.</summary>
+    protected QueueType? QueueType;
     protected long? ProcessingTimeoutMs;
     /// <summary>Handle deliveries in order; see <see cref="ConsumeOptions.Ordered"/>.</summary>
     protected bool OrderedDelivery;
@@ -423,6 +425,20 @@ public abstract class BaseListener
         var args = new Dictionary<string, object?>();
         if (MessageTtlMs != null) args["x-message-ttl"] = MessageTtlMs.Value;
         if (MaxPriority != null) args["x-max-priority"] = MaxPriority.Value;
+        // Never on an anonymous queue: it is exclusive, which a quorum queue cannot be.
+        return IsAnonymous ? args : WithQueueType(args);
+    }
+
+    /// <summary>
+    /// <paramref name="args"/> plus <c>x-queue-type</c> when a queue type is configured. Every
+    /// durable named queue of a service goes through here: the main queue above, and the
+    /// <c>.Retry</c> / <c>.DLQ</c> of the request and event retry ladders. A service whose main
+    /// queue is quorum but whose retry queue is declared without a type restarts into the same 406
+    /// the option prevents.
+    /// </summary>
+    protected Dictionary<string, object?> WithQueueType(Dictionary<string, object?> args)
+    {
+        if (QueueType is { } t) args["x-queue-type"] = t.ToArgument();
         return args;
     }
 
@@ -549,9 +565,11 @@ public sealed class MessageListener : BaseListener
     private volatile string retryExchangeName = "";
 
     public MessageListener(Connection connection, bool lateAck, int? maxConcurrent, RetryOptions? retry,
-        long? processingTimeoutMs, int? maxPriority) : base(connection)
+        long? processingTimeoutMs, int? maxPriority, QueueType? queueType = null) : base(connection)
     {
         MaxPriority = Priority.ValidateMaxPriority(maxPriority);
+        QueueType = QueueTypes.Validate(queueType);
+        QueueTypes.AssertAllowsMaxPriority(QueueType, MaxPriority);
         // Priority can only reorder messages still in the queue, and an early-ack consumer has no
         // prefetch: the broker hands it the whole backlog. Refused, because it would do nothing.
         if (MaxPriority != null && !lateAck)
@@ -575,20 +593,20 @@ public sealed class MessageListener : BaseListener
         var dlq = service + ".DLQ";
         var retryQueue = service + ".Retry";
         var retryExchange = service + ".Retry.Exchange";
-        await Connection.DeclareQueueAsync(ch, dlq, true, false, false).ConfigureAwait(false);
+        await Connection.DeclareQueueAsync(ch, dlq, true, false, false, WithQueueType(new())).ConfigureAwait(false);
         try
         {
-            await Connection.DeclareQueueAsync(ch, retryQueue, true, false, false, new Dictionary<string, object?>
+            await Connection.DeclareQueueAsync(ch, retryQueue, true, false, false, WithQueueType(new()
             {
                 ["x-message-ttl"] = retryConfig.RetryDelayMs,
                 // No x-dead-letter-routing-key: the message's own routing key is kept.
                 ["x-dead-letter-exchange"] = ExchangeName,
-            }).ConfigureAwait(false);
+            })).ConfigureAwait(false);
         }
         catch (AmqpException e) when (e.PreconditionFailed)
         {
             throw new RetryQueueMismatchError($"retry queue '{retryQueue}' already exists with different arguments "
-                + $"(most likely a different retryDelayMs, now {retryConfig.RetryDelayMs}ms). RabbitMQ cannot change a "
+                + $"(most likely a different retryDelayMs or queueType, now {retryConfig.RetryDelayMs}ms). RabbitMQ cannot change a "
                 + "queue's x-message-ttl in place: drain and delete the queue, or keep the original retryDelayMs. "
                 + $"Original error: {e.Message}");
         }
@@ -647,8 +665,10 @@ public sealed class EventListener : BaseListener
         }
     }
 
-    public EventListener(Connection connection, EventRetryOptions? retry = null) : base(connection)
+    public EventListener(Connection connection, EventRetryOptions? retry = null, QueueType? queueType = null)
+        : base(connection)
     {
+        QueueType = QueueTypes.Validate(queueType);
         retryConfig = retry ?? new EventRetryOptions();
         ExchangeName = Config.EventsExchangeName;
         ExchangeType = "topic";
@@ -716,21 +736,22 @@ public sealed class EventListener : BaseListener
         var retryQueue = @base + ".Retry";
         var retryExchange = @base + ".Retry.Exchange";
         var redelivery = @base + ".Redelivery";
-        await Connection.DeclareQueueAsync(ch, dlq, true, false, false).ConfigureAwait(false);
+        await Connection.DeclareQueueAsync(ch, dlq, true, false, false, WithQueueType(new())).ConfigureAwait(false);
         await Connection.DeclareExchangeAsync(ch, redelivery, "topic").ConfigureAwait(false);
         await ch.BindQueueAsync(QueueName, redelivery, "#").ConfigureAwait(false);
         try
         {
-            await Connection.DeclareQueueAsync(ch, retryQueue, true, false, false, new Dictionary<string, object?>
+            await Connection.DeclareQueueAsync(ch, retryQueue, true, false, false, WithQueueType(new()
             {
                 ["x-message-ttl"] = retryConfig.RetryDelayMs,
                 ["x-dead-letter-exchange"] = redelivery,
-            }).ConfigureAwait(false);
+            })).ConfigureAwait(false);
         }
         catch (AmqpException e) when (e.PreconditionFailed)
         {
             throw new RetryQueueMismatchError($"event retry queue '{retryQueue}' already exists with different arguments "
-                + $"(most likely a different retryDelayMs, now {retryConfig.RetryDelayMs}ms). Original error: {e.Message}");
+                + $"(most likely a different retryDelayMs or queueType, now {retryConfig.RetryDelayMs}ms). "
+                + $"Original error: {e.Message}");
         }
         await Connection.DeclareExchangeAsync(ch, retryExchange, "topic").ConfigureAwait(false);
         await ch.BindQueueAsync(retryQueue, retryExchange, "#").ConfigureAwait(false);

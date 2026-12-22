@@ -86,6 +86,15 @@ public static class Config
     public static bool ExposeInternalErrors => EnvBool("PROTOBUS_EXPOSE_INTERNAL_ERRORS", true);
 
     /// <summary>RPC requests (topic). <c>BUS_EXCHANGE_NAME</c>, default <c>proto.bus</c>.</summary>
+    /// <summary>
+    /// The process-wide default for <see cref="MessageServiceOptions.QueueType"/>, from
+    /// <c>PROTOBUS_QUEUE_TYPE</c>: <c>quorum</c>, <c>classic</c> (any case), or unset / empty /
+    /// <c>off</c> for no <c>x-queue-type</c> argument (the pre-2.1.0 declaration). Any other value
+    /// throws <see cref="InvalidQueueTypeError"/> when a service is constructed. A service's own
+    /// option takes precedence.
+    /// </summary>
+    public static QueueType? QueueType => QueueTypes.FromEnv(Raw("PROTOBUS_QUEUE_TYPE"));
+
     public static string BusExchangeName => EnvString("BUS_EXCHANGE_NAME", "proto.bus");
 
     /// <summary>RPC replies (direct). <c>CALLBACKS_EXCHANGE_NAME</c>, default <c>proto.bus.callback</c>.</summary>

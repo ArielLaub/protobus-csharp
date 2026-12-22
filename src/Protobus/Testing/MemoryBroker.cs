@@ -16,8 +16,10 @@ namespace Protobus.Testing;
 /// await ctx.InitAsync("amqp://memory/");
 /// </code>
 /// It implements the RabbitMQ behaviour protobus depends on: direct, topic and fanout exchanges
-/// and the default exchange; durable, exclusive, auto-delete and server-named queues; per-queue
-/// message TTL with dead-lettering; priority queues; per-consumer prefetch with acknowledgement,
+/// and the default exchange; durable, exclusive, auto-delete and server-named queues; classic and
+/// quorum queue types, a declare without <c>x-queue-type</c> taking the vhost default
+/// (<see cref="SetDefaultQueueType"/>), and what a quorum queue refuses; per-queue message TTL with
+/// dead-lettering; priority queues; per-consumer prefetch with acknowledgement,
 /// rejection and redelivery; publisher confirms with mandatory returns; and channel-closing errors
 /// for a missing exchange or queue (404), a redeclaration with different arguments (406), and an
 /// exclusive queue owned elsewhere (405).
@@ -50,6 +52,7 @@ public sealed class MemoryBroker : ITransport, IAsyncDisposable
     private readonly Dictionary<string, Queue> queues = new();
     private readonly List<Conn> connections = new();
     private bool refuse;
+    private string defaultQueueType = "classic";
     private ConfirmMode confirmMode = ConfirmMode.Ack;
     private int connectAttempts;
     private long nextId;
@@ -158,6 +161,10 @@ public sealed class MemoryBroker : ITransport, IAsyncDisposable
         internal readonly Conn? Owner;
         internal readonly List<Message> Messages = new();
         internal readonly List<ConsumerEntry> Consumers = new();
+        /// <summary><c>classic</c> or <c>quorum</c>: fixed at creation, as RabbitMQ fixes it.</summary>
+        internal string Type = "classic";
+        /// <summary>The arguments of every declare of this queue, in order, as the client sent them.</summary>
+        internal readonly List<IDictionary<string, object?>> Declarations = new();
         internal int RoundRobin;
         internal bool HadConsumer;
         internal int Unacked;
@@ -376,13 +383,38 @@ public sealed class MemoryBroker : ITransport, IAsyncDisposable
                 {
                     if (existing.Exclusive && existing.Owner != Conn)
                         throw Fail(405, $"RESOURCE_LOCKED - cannot obtain exclusive access to locked queue '{actual}'", cb);
+                    // A declare without x-queue-type is compared with the vhost's default type, not
+                    // with "whatever the queue is".
+                    var received = broker.QueueTypeFor(arguments, durable, exclusive, autoDelete);
+                    if (existing.Type != received)
+                        throw Fail(406, $"PRECONDITION_FAILED - inequivalent arg 'x-queue-type' for queue '{actual}' in "
+                            + $"vhost '/': received '{received}' but current is '{existing.Type}'", cb);
                     if (existing.Durable != durable || existing.Exclusive != exclusive || existing.AutoDelete != autoDelete
-                        || !SameArguments(existing.Arguments, arguments))
+                        || !SameArguments(WithoutType(existing.Arguments), WithoutType(arguments)))
                         throw Fail(406, $"PRECONDITION_FAILED - inequivalent arg for queue '{actual}'", cb);
+                    existing.Declarations.Add(Copy(arguments));
                     return actual;
                 }
-                broker.queues[actual] = new Queue(actual, durable, exclusive, autoDelete, Copy(arguments),
-                    exclusive ? Conn : null);
+                var type = broker.QueueTypeFor(arguments, durable, exclusive, autoDelete);
+                if (type != "classic" && type != "quorum")
+                    throw Fail(406, $"PRECONDITION_FAILED - invalid arg 'x-queue-type' for queue '{actual}' in vhost '/': "
+                        + $"unsupported queue type '{type}'", cb);
+                if (type == "quorum")
+                {
+                    var property = exclusive ? "exclusive" : !durable ? "non-durable" : autoDelete ? "auto-delete" : null;
+                    if (property != null)
+                        throw Fail(406, $"PRECONDITION_FAILED - invalid property '{property}' for queue '{actual}' in "
+                            + "vhost '/'", cb);
+                    if (arguments != null && arguments.ContainsKey("x-max-priority"))
+                        throw Fail(406, $"PRECONDITION_FAILED - invalid arg 'x-max-priority' for queue '{actual}' in "
+                            + "vhost '/' of queue type rabbit_quorum_queue", cb);
+                }
+                var created = new Queue(actual, durable, exclusive, autoDelete, Copy(arguments), exclusive ? Conn : null)
+                {
+                    Type = type,
+                };
+                created.Declarations.Add(Copy(arguments));
+                broker.queues[actual] = created;
                 return actual;
             });
 
@@ -534,6 +566,23 @@ public sealed class MemoryBroker : ITransport, IAsyncDisposable
 
     private static IDictionary<string, object?> Copy(IDictionary<string, object?>? m) =>
         m == null ? new Dictionary<string, object?>() : new Dictionary<string, object?>(m);
+
+    /// <summary>
+    /// The type a declare asks for: its <c>x-queue-type</c>, or the vhost default. As in RabbitMQ 4,
+    /// the default never makes an exclusive, transient or auto-delete queue quorum: those stay classic.
+    /// </summary>
+    private string QueueTypeFor(IDictionary<string, object?>? arguments, bool durable, bool exclusive, bool autoDelete)
+    {
+        if (arguments != null && arguments.TryGetValue("x-queue-type", out var v) && v != null) return v.ToString()!;
+        return exclusive || !durable || autoDelete ? "classic" : defaultQueueType;
+    }
+
+    private static IDictionary<string, object?> WithoutType(IDictionary<string, object?>? m)
+    {
+        var copy = Copy(m);
+        copy.Remove("x-queue-type");
+        return copy;
+    }
 
     /// <summary>RabbitMQ compares integer arguments by value, whatever their width.</summary>
     private static bool SameArguments(IDictionary<string, object?>? a, IDictionary<string, object?>? b)
@@ -870,6 +919,30 @@ public sealed class MemoryBroker : ITransport, IAsyncDisposable
     public IDictionary<string, object?>? QueueArguments(string name)
     {
         lock (sync) return queues.TryGetValue(name, out var q) ? new Dictionary<string, object?>(q.Arguments) : null;
+    }
+
+    /// <summary>The arguments of every declare of a queue, in order, as sent; empty for an unknown queue.</summary>
+    public IReadOnlyList<IDictionary<string, object?>> QueueDeclarations(string name)
+    {
+        lock (sync)
+            return queues.TryGetValue(name, out var q)
+                ? q.Declarations.Select(d => (IDictionary<string, object?>)new Dictionary<string, object?>(d)).ToList()
+                : Array.Empty<IDictionary<string, object?>>();
+    }
+
+    /// <summary>A queue's type, <c>classic</c> or <c>quorum</c>; null for an unknown queue.</summary>
+    public string? QueueTypeOf(string name)
+    {
+        lock (sync) return queues.TryGetValue(name, out var q) ? q.Type : null;
+    }
+
+    /// <summary>
+    /// The vhost's default queue type (<c>classic</c> unless set): what a declare without
+    /// <c>x-queue-type</c> creates, and is compared with when the queue exists.
+    /// </summary>
+    public void SetDefaultQueueType(string? type)
+    {
+        lock (sync) defaultQueueType = string.IsNullOrEmpty(type) ? "classic" : type;
     }
 
     /// <summary>The messages waiting in a queue, in delivery order, without removing them.</summary>

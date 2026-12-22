@@ -48,7 +48,7 @@ environment variables.
 | Reply exchange | `proto.bus.callback` (`CALLBACKS_EXCHANGE_NAME`) | direct, durable |
 | Event exchange | `proto.bus.events` (`EVENTS_EXCHANGE_NAME`) | topic, durable |
 | Stream-cancel exchange | `proto.bus.cancel` (`CANCEL_EXCHANGE_NAME`) | fanout, durable |
-| Service queue | `<Service>` bound `REQUEST.<Service>.*` | durable; arguments only when configured (`x-message-ttl`, `x-max-priority`) |
+| Service queue | `<Service>` bound `REQUEST.<Service>.*` | durable; arguments only when configured (`x-message-ttl`, `x-max-priority`, `x-queue-type`) |
 | Retry | `<Service>.Retry` (TTL, DLX → `proto.bus`), `<Service>.Retry.Exchange` (topic, `#`), `<Service>.DLQ` | durable |
 | Event queue | `<Service>.Events` | durable |
 | Event retry (opt-in) | `<Service>.Events.Retry`, `.Events.Retry.Exchange`, `.Events.Redelivery`, `.Events.DLQ` | durable |

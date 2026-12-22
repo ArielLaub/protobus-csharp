@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>2.0.0-dev</Version>
+    <Version>2.1.0-dev</Version>
     <Authors>Ariel Laub</Authors>
     <Copyright>Copyright (c) Ariel Laub</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
